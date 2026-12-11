@@ -95,7 +95,6 @@
       border-radius: 10px;
       font-size: 13px;
       line-height: 1.45;
-      white-space: pre-wrap;
       word-break: break-word;
     }
     .msg.user {
@@ -103,6 +102,7 @@
       color: #fff;
       max-width: 88%;
       border-bottom-right-radius: 3px;
+      white-space: pre-wrap;
     }
     .msg.assistant {
       background: var(--panel-2);
@@ -116,6 +116,34 @@
       color: var(--muted);
       font-size: 12px;
       max-width: 96%;
+      white-space: pre-wrap;
+    }
+    .msg.assistant p { margin: 0 0 8px 0; }
+    .msg.assistant p:last-child { margin-bottom: 0; }
+    .msg.assistant ul, .msg.assistant ol { margin: 4px 0 8px 0; padding-left: 18px; }
+    .msg.assistant li { margin-bottom: 3px; }
+    .msg.assistant code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+    .msg.assistant pre {
+      margin: 6px 0 8px 0;
+      padding: 8px 10px;
+      overflow-x: auto;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    .msg.assistant pre code {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      display: block;
+      white-space: pre;
     }
     .ephemeral-banner {
       display: none;
@@ -255,6 +283,91 @@
     let isSendingPrompt = false;
     let ephemeralTimer = null;
 
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatInlineMarkdown(escapedText) {
+      return escapedText
+        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    }
+
+    // Minimal safe Markdown renderer for assistant replies (fenced code blocks,
+    // bullet/numbered lists, inline code, bold, and italics) without raw HTML injection.
+    function renderMarkdownHtml(rawText) {
+      const codeBlocks = [];
+      const withPlaceholders = String(rawText).replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_match, _lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+
+      const lines = withPlaceholders.split(/\r?\n/);
+      const out = [];
+      let inUl = false;
+      let inOl = false;
+      let paraLines = [];
+
+      function flushPara() {
+        if (paraLines.length > 0) {
+          const joined = paraLines.map((l) => formatInlineMarkdown(escapeHtml(l))).join("<br>");
+          out.push(`<p>${joined}</p>`);
+          paraLines = [];
+        }
+      }
+
+      function closeLists() {
+        if (inUl) { out.push("</ul>"); inUl = false; }
+        if (inOl) { out.push("</ol>"); inOl = false; }
+      }
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        const blockMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+        if (blockMatch) {
+          flushPara();
+          closeLists();
+          out.push(codeBlocks[Number(blockMatch[1])] || "");
+          continue;
+        }
+
+        if (!trimmed) {
+          flushPara();
+          closeLists();
+          continue;
+        }
+
+        const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+        const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+
+        if (ulMatch) {
+          flushPara();
+          if (inOl) { out.push("</ol>"); inOl = false; }
+          if (!inUl) { out.push("<ul>"); inUl = true; }
+          out.push(`<li>${formatInlineMarkdown(escapeHtml(ulMatch[1]))}</li>`);
+        } else if (olMatch) {
+          flushPara();
+          if (inUl) { out.push("</ul>"); inUl = false; }
+          if (!inOl) { out.push("<ol>"); inOl = true; }
+          out.push(`<li>${formatInlineMarkdown(escapeHtml(olMatch[1]))}</li>`);
+        } else {
+          closeLists();
+          paraLines.push(line);
+        }
+      }
+
+      flushPara();
+      closeLists();
+      return out.join("");
+    }
+
     function formatRoleLabel(role) {
       if (role === "user") return "You";
       if (role === "assistant") return "Agent";
@@ -271,7 +384,11 @@
 
       const bubble = document.createElement("div");
       bubble.className = `msg ${role}`;
-      bubble.textContent = text;
+      if (role === "assistant") {
+        bubble.innerHTML = renderMarkdownHtml(text);
+      } else {
+        bubble.textContent = text;
+      }
 
       group.appendChild(meta);
       group.appendChild(bubble);
