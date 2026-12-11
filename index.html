@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Diagram Collaborator SPA</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 600; font-size: 15px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    button, input, select, textarea {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    button { cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    .status { font-size: 12px; color: var(--muted); }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      min-height: 0;
+    }
+    .canvas-pane { position: relative; min-width: 0; height: 100%; }
+    iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+    .side-pane {
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--border);
+      background: var(--panel);
+      min-height: 0;
+    }
+    .section { padding: 12px; border-bottom: 1px solid var(--border); }
+    .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; }
+    .version-list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .version-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      border: 1px solid transparent;
+      font-size: 12px;
+    }
+    .version-item.active { border-color: var(--accent); }
+    .chat-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 8px; }
+    .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+    .msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; white-space: pre-wrap; }
+    .msg.user { background: #1e3a5f; align-self: flex-end; max-width: 90%; }
+    .msg.assistant { background: var(--panel-2); align-self: flex-start; max-width: 95%; }
+    .msg.sys { background: transparent; color: var(--muted); font-size: 12px; padding: 2px 4px; }
+    .composer { display: flex; gap: 8px; }
+    .composer textarea { flex: 1; resize: none; height: 64px; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 60vh 1fr; }
+      .side-pane { border-left: 0; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Agent Platform Diagram Collaborator</div>
+    <div class="controls">
+      <button id="connectBtn" class="primary" type="button">Connect Agent / Key</button>
+      <button id="disconnectBtn" type="button">Disconnect</button>
+      <select id="modelSelect" title="Model ID">
+        <option value="openrouter/free">openrouter/free</option>
+      </select>
+      <button id="undoBtn" type="button" disabled>Undo</button>
+      <span id="authStatus" class="status">Disconnected (session only)</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="canvas-pane">
+      <iframe
+        id="drawioFrame"
+        src="https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=kennedy"
+        title="Embedded draw.io Editor"
+      ></iframe>
+    </div>
+
+    <aside class="side-pane">
+      <div class="section">
+        <div class="section-title">Session Versions</div>
+        <div id="versionList" class="version-list"></div>
+      </div>
+
+      <div class="chat-pane">
+        <div class="section-title">Diagram Agent Chat</div>
+        <div id="messages" class="messages">
+          <div class="msg sys">Edit the diagram on the left or connect an OpenRouter key / agent endpoint to update it via chat.</div>
+        </div>
+        <form id="chatForm" class="composer">
+          <textarea id="promptInput" placeholder="Ask the agent to read or update the diagram (e.g., add return edges from Squads to OpenCode)..."></textarea>
+          <button id="sendBtn" class="primary" type="submit">Send</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const DRAWIO_ORIGIN = "https://embed.diagrams.net";
+    const INITIAL_XML = `<mxGraphModel adaptiveColors="auto" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="shared_mem" value="Shared Memory" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#9DB8F2;strokeWidth=2;dashed=1;dashPattern=4 4;fillColor=#F7F8FA;fontSize=14;fontColor=#1B1F24;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;" vertex="1" parent="1"><mxGeometry x="40" y="70" width="220" height="120" as="geometry"/></mxCell><mxCell id="user_actor" value="User&lt;br&gt;&lt;small&gt;Operator&lt;/small&gt;" style="shape=mxgraph.ios7.icons.user;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=14;strokeColor=#6c8ebf;fillColor=#dae8fc;gradientColor=#7ea6e0;strokeWidth=2;labelPerimeter=1;" vertex="1" parent="shared_mem"><mxGeometry x="30" y="34" width="56" height="56" as="geometry"/></mxCell><mxCell id="opencode_box" value="OPENCODE" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#9DB8F2;strokeWidth=1.5;fillColor=#EEF4FF;fontSize=14;fontColor=#1B1F24;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;" vertex="1" parent="1"><mxGeometry x="40" y="210" width="360" height="520" as="geometry"/></mxCell><mxCell id="jack_node" value="Jack&lt;br&gt;&lt;small&gt;Lead / Router&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="25" y="45" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_1" value="Subagent 1&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="45" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_2" value="Subagent 2&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="165" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_3" value="Subagent 3&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="285" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_4" value="Subagent 4&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="405" width="140" height="60" as="geometry"/></mxCell><mxCell id="multica_box" value="MULTICA (Squads)" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#9DB8F2;strokeWidth=1.5;fillColor=#EEF4FF;fontSize=14;fontColor=#1B1F24;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;" vertex="1" parent="1"><mxGeometry x="450" y="210" width="200" height="520" as="geometry"/></mxCell><mxCell id="squad_1" value="Squad 1&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="45" width="140" height="60" as="geometry"/></mxCell><mxCell id="squad_2" value="Squad 2&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="165" width="140" height="60" as="geometry"/></mxCell><mxCell id="squad_3" value="Squad 3&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="285" width="140" height="60" as="geometry"/></mxCell><mxCell id="squad_4" value="Squad 4&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="405" width="140" height="60" as="geometry"/></mxCell><mxCell id="e_user_jack" value="context" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="user_actor" target="jack_node"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s1" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_1"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s2" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_2"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s3" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_3"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s4" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_4"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s1_sq1" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_1" target="squad_1"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s2_sq2" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_2" target="squad_2"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s3_sq3" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_3" target="squad_3"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s4_sq4" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_4" target="squad_4"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel>`;
+
+    const frame = document.getElementById("drawioFrame");
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const modelSelect = document.getElementById("modelSelect");
+    const undoBtn = document.getElementById("undoBtn");
+    const authStatus = document.getElementById("authStatus");
+    const versionListEl = document.getElementById("versionList");
+    const messagesEl = document.getElementById("messages");
+    const chatForm = document.getElementById("chatForm");
+    const promptInput = document.getElementById("promptInput");
+
+    let currentXml = INITIAL_XML;
+    let versions = [];
+    let currentIndex = -1;
+    let sessionApiKey = sessionStorage.getItem("agent_spa_or_key") || "";
+
+    function appendMessage(role, text) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function updateAuthUI() {
+      if (sessionApiKey) {
+        authStatus.textContent = "Connected (sessionStorage)";
+      } else {
+        authStatus.textContent = "Disconnected";
+      }
+    }
+
+    function recordVersion(source, xml) {
+      if (!xml || (versions.length > 0 && versions[currentIndex]?.xml === xml)) {
+        return;
+      }
+      const entry = {
+        id: "v_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        time: new Date().toLocaleTimeString(),
+        source,
+        xml
+      };
+      versions = [...versions.slice(0, currentIndex + 1), entry].slice(-30);
+      currentIndex = versions.length - 1;
+      currentXml = xml;
+      renderVersions();
+    }
+
+    function loadXmlIntoCanvas(xml, source = "Restore") {
+      currentXml = xml;
+      frame.contentWindow?.postMessage(
+        JSON.stringify({ action: "load", xml, autosave: 1, title: "Agent Platform.drawio" }),
+        DRAWIO_ORIGIN
+      );
+      renderVersions();
+      appendMessage("sys", `Loaded ${source} snapshot into draw.io.`);
+    }
+
+    function renderVersions() {
+      versionListEl.innerHTML = "";
+      versions.forEach((v, idx) => {
+        const row = document.createElement("div");
+        row.className = "version-item" + (idx === currentIndex ? " active" : "");
+        const info = document.createElement("span");
+        info.textContent = `#${idx + 1} · ${v.source} · ${v.time}`;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = idx === currentIndex ? "Current" : "Load";
+        btn.disabled = idx === currentIndex;
+        btn.addEventListener("click", () => {
+          currentIndex = idx;
+          loadXmlIntoCanvas(v.xml, `Version #${idx + 1} (${v.source})`);
+        });
+        row.appendChild(info);
+        row.appendChild(btn);
+        versionListEl.appendChild(row);
+      });
+      undoBtn.disabled = currentIndex <= 0;
+    }
+
+    undoBtn.addEventListener("click", () => {
+      if (currentIndex > 0) {
+        currentIndex -= 1;
+        loadXmlIntoCanvas(versions[currentIndex].xml, `Undo to #${currentIndex + 1}`);
+      }
+    });
+
+    connectBtn.addEventListener("click", () => {
+      const entered = window.prompt("Enter session OpenRouter API key (stored only in sessionStorage for this tab):");
+      if (entered && entered.trim()) {
+        sessionApiKey = entered.trim();
+        sessionStorage.setItem("agent_spa_or_key", sessionApiKey);
+        updateAuthUI();
+        appendMessage("sys", "Session key saved in sessionStorage for this browser tab.");
+      }
+    });
+
+    disconnectBtn.addEventListener("click", () => {
+      sessionApiKey = "";
+      sessionStorage.removeItem("agent_spa_or_key");
+      updateAuthUI();
+      appendMessage("sys", "Session key cleared.");
+    });
+
+    window.addEventListener("message", (event) => {
+      if (event.origin !== DRAWIO_ORIGIN || typeof event.data !== "string") return;
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+
+      if (msg.event === "init") {
+        recordVersion("Initial", INITIAL_XML);
+        frame.contentWindow?.postMessage(
+          JSON.stringify({ action: "load", xml: INITIAL_XML, autosave: 1, title: "Agent Platform.drawio" }),
+          DRAWIO_ORIGIN
+        );
+      } else if (msg.event === "autosave" || msg.event === "save") {
+        if (typeof msg.xml === "string" && msg.xml.trim()) {
+          recordVersion(msg.event === "save" ? "Save" : "Edit", msg.xml);
+        }
+      }
+    });
+
+    function extractXml(text) {
+      const match = text.match(/<mxGraphModel[\s\S]*?<\/mxGraphModel>/);
+      return match ? match[0] : null;
+    }
+
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = promptInput.value.trim();
+      if (!prompt) return;
+      if (!sessionApiKey) {
+        appendMessage("sys", "Please click 'Connect Agent / Key' first to set a session key.");
+        return;
+      }
+
+      promptInput.value = "";
+      appendMessage("user", prompt);
+
+      const systemPrompt = [
+        "You are a diagram assistant updating a draw.io mxGraphModel XML diagram.",
+        "Return a brief reply followed by the complete updated <mxGraphModel>...</mxGraphModel> XML whenever a diagram change is requested.",
+        "Preserve existing cell IDs unless asked to remove or rename them, and escape special XML characters properly."
+      ].join(" ");
+
+      try {
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${sessionApiKey}`
+          },
+          body: JSON.stringify({
+            model: modelSelect.value,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: `Current XML:\n${currentXml}\n\nRequest:\n${prompt}` }
+            ]
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          appendMessage("assistant", `Error: ${data?.error?.message || res.statusText}`);
+          return;
+        }
+
+        const reply = data?.choices?.[0]?.message?.content || "";
+        appendMessage("assistant", reply);
+
+        const nextXml = extractXml(reply);
+        if (nextXml) {
+          recordVersion("Agent", nextXml);
+          loadXmlIntoCanvas(nextXml, "Agent Update");
+        }
+      } catch (err) {
+        appendMessage("assistant", `Request failed: ${err.message}`);
+      }
+    });
+
+    updateAuthUI();
+    renderVersions();
+  </script>
+</body>
+</html>
