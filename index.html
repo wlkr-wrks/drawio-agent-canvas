@@ -13,8 +13,6 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --accent-2: #22c55e;
-      --danger: #f87171;
     }
     * { box-sizing: border-box; }
     body {
@@ -38,7 +36,7 @@
     }
     .brand { font-weight: 600; font-size: 15px; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    button, input, select, textarea {
+    button, select, textarea {
       font: inherit;
       color: var(--text);
       background: var(--panel-2);
@@ -49,7 +47,7 @@
     }
     button { cursor: pointer; }
     button:hover:not(:disabled) { border-color: var(--accent); }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
     .status { font-size: 12px; color: var(--muted); }
     main {
@@ -69,19 +67,6 @@
     }
     .section { padding: 12px; border-bottom: 1px solid var(--border); }
     .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; }
-    .version-list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-    .version-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 8px;
-      border-radius: 6px;
-      background: var(--panel-2);
-      border: 1px solid transparent;
-      font-size: 12px;
-    }
-    .version-item.active { border-color: var(--accent); }
     .chat-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 8px; }
     .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
     .msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; white-space: pre-wrap; }
@@ -98,15 +83,15 @@
 </head>
 <body>
   <header>
-    <div class="brand">Agent Platform Diagram Collaborator</div>
+    <div class="brand">Agent Diagram Collaborator</div>
     <div class="controls">
-      <button id="connectBtn" class="primary" type="button">Connect Agent / Key</button>
+      <button id="connectBtn" class="primary" type="button">Connect Key</button>
       <button id="disconnectBtn" type="button">Disconnect</button>
-      <select id="modelSelect" title="Model ID">
-        <option value="openrouter/free">openrouter/free</option>
+      <select id="modelSelect" aria-label="Model Selector" disabled>
+        <option value="" disabled selected>Load an API key first to use the agent</option>
       </select>
       <button id="undoBtn" type="button" disabled>Undo</button>
-      <span id="authStatus" class="status">Disconnected (session only)</span>
+      <span id="authStatus" class="status">No key loaded</span>
     </div>
   </header>
 
@@ -121,17 +106,19 @@
 
     <aside class="side-pane">
       <div class="section">
-        <div class="section-title">Session Versions</div>
-        <div id="versionList" class="version-list"></div>
+        <div class="section-title">Active Session Version</div>
+        <select id="versionSelect" aria-label="Session Versions" style="width: 100%;" disabled>
+          <option value="" disabled selected>Waiting for canvas...</option>
+        </select>
       </div>
 
       <div class="chat-pane">
         <div class="section-title">Diagram Agent Chat</div>
         <div id="messages" class="messages">
-          <div class="msg sys">Edit the diagram on the left or connect an OpenRouter key / agent endpoint to update it via chat.</div>
+          <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and load a session API key to chat with the agent.</div>
         </div>
         <form id="chatForm" class="composer">
-          <textarea id="promptInput" placeholder="Ask the agent to read or update the diagram (e.g., add return edges from Squads to OpenCode)..."></textarea>
+          <textarea id="promptInput" placeholder="Ask the agent to update the diagram..."></textarea>
           <button id="sendBtn" class="primary" type="submit">Send</button>
         </form>
       </div>
@@ -140,7 +127,7 @@
 
   <script>
     const DRAWIO_ORIGIN = "https://embed.diagrams.net";
-    const INITIAL_XML = `<mxGraphModel adaptiveColors="auto" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="shared_mem" value="Shared Memory" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#9DB8F2;strokeWidth=2;dashed=1;dashPattern=4 4;fillColor=#F7F8FA;fontSize=14;fontColor=#1B1F24;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;" vertex="1" parent="1"><mxGeometry x="40" y="70" width="220" height="120" as="geometry"/></mxCell><mxCell id="user_actor" value="User&lt;br&gt;&lt;small&gt;Operator&lt;/small&gt;" style="shape=mxgraph.ios7.icons.user;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=14;strokeColor=#6c8ebf;fillColor=#dae8fc;gradientColor=#7ea6e0;strokeWidth=2;labelPerimeter=1;" vertex="1" parent="shared_mem"><mxGeometry x="30" y="34" width="56" height="56" as="geometry"/></mxCell><mxCell id="opencode_box" value="OPENCODE" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#9DB8F2;strokeWidth=1.5;fillColor=#EEF4FF;fontSize=14;fontColor=#1B1F24;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;" vertex="1" parent="1"><mxGeometry x="40" y="210" width="360" height="520" as="geometry"/></mxCell><mxCell id="jack_node" value="Jack&lt;br&gt;&lt;small&gt;Lead / Router&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="25" y="45" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_1" value="Subagent 1&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="45" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_2" value="Subagent 2&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="165" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_3" value="Subagent 3&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="285" width="140" height="60" as="geometry"/></mxCell><mxCell id="sub_4" value="Subagent 4&lt;br&gt;&lt;small&gt;OpenCode Worker&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="opencode_box"><mxGeometry x="200" y="405" width="140" height="60" as="geometry"/></mxCell><mxCell id="multica_box" value="MULTICA (Squads)" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#9DB8F2;strokeWidth=1.5;fillColor=#EEF4FF;fontSize=14;fontColor=#1B1F24;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;" vertex="1" parent="1"><mxGeometry x="450" y="210" width="200" height="520" as="geometry"/></mxCell><mxCell id="squad_1" value="Squad 1&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="45" width="140" height="60" as="geometry"/></mxCell><mxCell id="squad_2" value="Squad 2&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="165" width="140" height="60" as="geometry"/></mxCell><mxCell id="squad_3" value="Squad 3&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="285" width="140" height="60" as="geometry"/></mxCell><mxCell id="squad_4" value="Squad 4&lt;br&gt;&lt;small&gt;Execution Unit&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontSize=14;fontColor=#1B1F24;" vertex="1" parent="multica_box"><mxGeometry x="30" y="405" width="140" height="60" as="geometry"/></mxCell><mxCell id="e_user_jack" value="context" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="user_actor" target="jack_node"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s1" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_1"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s2" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_2"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s3" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_3"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_j_s4" value="fan-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="jack_node" target="sub_4"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s1_sq1" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_1" target="squad_1"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s2_sq2" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_2" target="squad_2"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s3_sq3" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_3" target="squad_3"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e_s4_sq4" value="dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;fontSize=12;" edge="1" parent="1" source="sub_4" target="squad_4"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel>`;
+    const BLANK_XML = `<mxGraphModel adaptiveColors="auto" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>`;
 
     const frame = document.getElementById("drawioFrame");
     const connectBtn = document.getElementById("connectBtn");
@@ -148,14 +135,15 @@
     const modelSelect = document.getElementById("modelSelect");
     const undoBtn = document.getElementById("undoBtn");
     const authStatus = document.getElementById("authStatus");
-    const versionListEl = document.getElementById("versionList");
+    const versionSelect = document.getElementById("versionSelect");
     const messagesEl = document.getElementById("messages");
     const chatForm = document.getElementById("chatForm");
     const promptInput = document.getElementById("promptInput");
 
-    let currentXml = INITIAL_XML;
+    let currentXml = BLANK_XML;
     let versions = [];
     let currentIndex = -1;
+    let isApplyingSnapshot = false;
     let sessionApiKey = sessionStorage.getItem("agent_spa_or_key") || "";
 
     function appendMessage(role, text) {
@@ -166,11 +154,66 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
-    function updateAuthUI() {
+    function setUnauthenticatedModelState(message = "Load an API key first to use the agent") {
+      modelSelect.innerHTML = "";
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.disabled = true;
+      opt.selected = true;
+      opt.textContent = message;
+      modelSelect.appendChild(opt);
+      modelSelect.disabled = true;
+    }
+
+    async function loadAccountModels(apiKey) {
+      modelSelect.innerHTML = "";
+      const loadingOpt = document.createElement("option");
+      loadingOpt.value = "";
+      loadingOpt.disabled = true;
+      loadingOpt.selected = true;
+      loadingOpt.textContent = "Loading available models...";
+      modelSelect.appendChild(loadingOpt);
+      modelSelect.disabled = true;
+
+      try {
+        const res = await fetch("https://openrouter.ai/api/v1/models/user", {
+          headers: { "Authorization": `Bearer ${apiKey}` }
+        });
+        const payload = await res.json();
+        const models = Array.isArray(payload?.data) ? payload.data : [];
+
+        if (!res.ok || models.length === 0) {
+          setUnauthenticatedModelState("Unable to load models for this key");
+          appendMessage("sys", payload?.error?.message || "Could not load account models; verify your session key.");
+          return;
+        }
+
+        const sorted = [...models].sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
+        modelSelect.innerHTML = "";
+        for (const m of sorted) {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = m.name ? `${m.name} (${m.id})` : m.id;
+          modelSelect.appendChild(opt);
+        }
+        if (sorted.some((m) => m.id === "openrouter/free")) {
+          modelSelect.value = "openrouter/free";
+        }
+        modelSelect.disabled = false;
+        appendMessage("sys", `Loaded ${sorted.length} models available to your key.`);
+      } catch (err) {
+        setUnauthenticatedModelState("Error loading models for session key");
+        appendMessage("sys", `Model fetch failed: ${err.message}`);
+      }
+    }
+
+    async function syncAuthState() {
       if (sessionApiKey) {
-        authStatus.textContent = "Connected (sessionStorage)";
+        authStatus.textContent = "Key loaded (sessionStorage)";
+        await loadAccountModels(sessionApiKey);
       } else {
-        authStatus.textContent = "Disconnected";
+        authStatus.textContent = "No key loaded";
+        setUnauthenticatedModelState("Load an API key first to use the agent");
       }
     }
 
@@ -187,40 +230,54 @@
       versions = [...versions.slice(0, currentIndex + 1), entry].slice(-30);
       currentIndex = versions.length - 1;
       currentXml = xml;
-      renderVersions();
+      renderVersionDropdown();
     }
 
     function loadXmlIntoCanvas(xml, source = "Restore") {
       currentXml = xml;
+      isApplyingSnapshot = true;
       frame.contentWindow?.postMessage(
-        JSON.stringify({ action: "load", xml, autosave: 1, title: "Agent Platform.drawio" }),
+        JSON.stringify({ action: "load", xml, autosave: 1, title: "Untitled.drawio" }),
         DRAWIO_ORIGIN
       );
-      renderVersions();
-      appendMessage("sys", `Loaded ${source} snapshot into draw.io.`);
+      renderVersionDropdown();
+      appendMessage("sys", `Active version: ${source}.`);
+      setTimeout(() => { isApplyingSnapshot = false; }, 250);
     }
 
-    function renderVersions() {
-      versionListEl.innerHTML = "";
+    function renderVersionDropdown() {
+      versionSelect.innerHTML = "";
+      if (versions.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.disabled = true;
+        opt.selected = true;
+        opt.textContent = "No versions yet";
+        versionSelect.appendChild(opt);
+        versionSelect.disabled = true;
+        undoBtn.disabled = true;
+        return;
+      }
+
       versions.forEach((v, idx) => {
-        const row = document.createElement("div");
-        row.className = "version-item" + (idx === currentIndex ? " active" : "");
-        const info = document.createElement("span");
-        info.textContent = `#${idx + 1} · ${v.source} · ${v.time}`;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = idx === currentIndex ? "Current" : "Load";
-        btn.disabled = idx === currentIndex;
-        btn.addEventListener("click", () => {
-          currentIndex = idx;
-          loadXmlIntoCanvas(v.xml, `Version #${idx + 1} (${v.source})`);
-        });
-        row.appendChild(info);
-        row.appendChild(btn);
-        versionListEl.appendChild(row);
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = `#${idx + 1} · ${v.source} · ${v.time}`;
+        if (idx === currentIndex) {
+          opt.selected = true;
+        }
+        versionSelect.appendChild(opt);
       });
+      versionSelect.disabled = false;
       undoBtn.disabled = currentIndex <= 0;
     }
+
+    versionSelect.addEventListener("change", () => {
+      const targetIdx = Number(versionSelect.value);
+      if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= versions.length) return;
+      currentIndex = targetIdx;
+      loadXmlIntoCanvas(versions[currentIndex].xml, `Version #${currentIndex + 1} (${versions[currentIndex].source})`);
+    });
 
     undoBtn.addEventListener("click", () => {
       if (currentIndex > 0) {
@@ -229,20 +286,20 @@
       }
     });
 
-    connectBtn.addEventListener("click", () => {
+    connectBtn.addEventListener("click", async () => {
       const entered = window.prompt("Enter session OpenRouter API key (stored only in sessionStorage for this tab):");
       if (entered && entered.trim()) {
         sessionApiKey = entered.trim();
         sessionStorage.setItem("agent_spa_or_key", sessionApiKey);
-        updateAuthUI();
+        await syncAuthState();
         appendMessage("sys", "Session key saved in sessionStorage for this browser tab.");
       }
     });
 
-    disconnectBtn.addEventListener("click", () => {
+    disconnectBtn.addEventListener("click", async () => {
       sessionApiKey = "";
       sessionStorage.removeItem("agent_spa_or_key");
-      updateAuthUI();
+      await syncAuthState();
       appendMessage("sys", "Session key cleared.");
     });
 
@@ -252,12 +309,14 @@
       try { msg = JSON.parse(event.data); } catch { return; }
 
       if (msg.event === "init") {
-        recordVersion("Initial", INITIAL_XML);
+        recordVersion("Blank", BLANK_XML);
+        isApplyingSnapshot = true;
         frame.contentWindow?.postMessage(
-          JSON.stringify({ action: "load", xml: INITIAL_XML, autosave: 1, title: "Agent Platform.drawio" }),
+          JSON.stringify({ action: "load", xml: BLANK_XML, autosave: 1, title: "Untitled.drawio" }),
           DRAWIO_ORIGIN
         );
-      } else if (msg.event === "autosave" || msg.event === "save") {
+        setTimeout(() => { isApplyingSnapshot = false; }, 250);
+      } else if ((msg.event === "autosave" || msg.event === "save") && !isApplyingSnapshot) {
         if (typeof msg.xml === "string" && msg.xml.trim()) {
           recordVersion(msg.event === "save" ? "Save" : "Edit", msg.xml);
         }
@@ -273,8 +332,8 @@
       e.preventDefault();
       const prompt = promptInput.value.trim();
       if (!prompt) return;
-      if (!sessionApiKey) {
-        appendMessage("sys", "Please click 'Connect Agent / Key' first to set a session key.");
+      if (!sessionApiKey || !modelSelect.value) {
+        appendMessage("sys", "Load an API key first to use the agent.");
         return;
       }
 
@@ -322,8 +381,8 @@
       }
     });
 
-    updateAuthUI();
-    renderVersions();
+    renderVersionDropdown();
+    syncAuthState();
   </script>
 </body>
 </html>
