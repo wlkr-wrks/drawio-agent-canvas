@@ -9,10 +9,12 @@
       --bg: #0f172a;
       --panel: #111827;
       --panel-2: #1e293b;
+      --panel-3: #172033;
       --border: #334155;
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
     }
     * { box-sizing: border-box; }
     body {
@@ -41,19 +43,20 @@
       color: var(--text);
       background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 8px;
       padding: 6px 10px;
       font-size: 13px;
     }
-    button { cursor: pointer; }
+    button { cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
     button:hover:not(:disabled) { border-color: var(--accent); }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    button.primary:hover:not(:disabled) { background: #0369a1; border-color: #0369a1; }
     .status { font-size: 12px; color: var(--muted); }
     main {
       flex: 1;
       display: grid;
-      grid-template-columns: 1fr 380px;
+      grid-template-columns: 1fr 400px;
       min-height: 0;
     }
     .canvas-pane { position: relative; min-width: 0; height: 100%; }
@@ -65,7 +68,7 @@
       background: var(--panel);
       min-height: 0;
     }
-    .section { padding: 12px; border-bottom: 1px solid var(--border); }
+    .section { padding: 12px 14px; border-bottom: 1px solid var(--border); }
     .section-header {
       display: flex;
       align-items: center;
@@ -73,15 +76,90 @@
       gap: 8px;
       margin-bottom: 8px;
     }
-    .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-    .chat-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 8px; }
-    .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
-    .msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; white-space: pre-wrap; }
-    .msg.user { background: #1e3a5f; align-self: flex-end; max-width: 90%; }
-    .msg.assistant { background: var(--panel-2); align-self: flex-start; max-width: 95%; }
-    .msg.sys { background: transparent; color: var(--muted); font-size: 12px; padding: 2px 4px; }
-    .composer { display: flex; gap: 8px; }
-    .composer textarea { flex: 1; resize: none; height: 64px; }
+    .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .chat-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px 14px; gap: 10px; }
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+    .msg-group { display: flex; flex-direction: column; gap: 3px; }
+    .msg-group.user { align-items: flex-end; }
+    .msg-group.assistant, .msg-group.sys { align-items: flex-start; }
+    .msg-meta { font-size: 11px; color: var(--muted); padding: 0 4px; }
+    .msg {
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      background: #1d4ed8;
+      color: #fff;
+      max-width: 88%;
+      border-bottom-right-radius: 3px;
+    }
+    .msg.assistant {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      max-width: 94%;
+      border-bottom-left-radius: 3px;
+    }
+    .msg.sys {
+      background: var(--panel-3);
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      max-width: 96%;
+    }
+    .ephemeral-banner {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #e0f2fe;
+      font-size: 12px;
+    }
+    .ephemeral-banner.active { display: flex; }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent);
+      flex: 0 0 auto;
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    .composer {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+      background: var(--panel-3);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+    }
+    .composer textarea {
+      flex: 1;
+      resize: none;
+      height: 56px;
+      background: transparent;
+      border: 0;
+      padding: 2px 4px;
+      outline: none;
+    }
+    .composer textarea:focus { outline: none; }
     @media (max-width: 900px) {
       main { grid-template-columns: 1fr; grid-template-rows: 60vh 1fr; }
       .side-pane { border-left: 0; border-top: 1px solid var(--border); }
@@ -126,10 +204,16 @@
       <div class="chat-pane">
         <div class="section-title">Diagram Agent Chat</div>
         <div id="messages" class="messages">
-          <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and connect a key for this active page state to chat with the agent.</div>
+          <div class="msg-group sys">
+            <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and connect a key for this active page state to chat with the agent.</div>
+          </div>
+        </div>
+        <div id="ephemeralStatus" class="ephemeral-banner" role="status" aria-live="polite">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="ephemeralText"></span>
         </div>
         <form id="chatForm" class="composer">
-          <textarea id="promptInput" placeholder="Ask the agent to update the diagram..."></textarea>
+          <textarea id="promptInput" placeholder="Ask the agent to update the diagram... (Enter to send, Shift+Enter for newline)"></textarea>
           <button id="sendBtn" class="primary" type="submit" disabled>Send</button>
         </form>
       </div>
@@ -151,6 +235,8 @@
     const versionSelect = document.getElementById("versionSelect");
     const changeCacheStatus = document.getElementById("changeCacheStatus");
     const messagesEl = document.getElementById("messages");
+    const ephemeralEl = document.getElementById("ephemeralStatus");
+    const ephemeralTextEl = document.getElementById("ephemeralText");
     const chatForm = document.getElementById("chatForm");
     const promptInput = document.getElementById("promptInput");
 
@@ -167,13 +253,57 @@
     // shows a stale credential indicator when no live session credential is usable.
     let sessionApiKey = "";
     let isSendingPrompt = false;
+    let ephemeralTimer = null;
+
+    function formatRoleLabel(role) {
+      if (role === "user") return "You";
+      if (role === "assistant") return "Agent";
+      return "Session";
+    }
 
     function appendMessage(role, text) {
-      const div = document.createElement("div");
-      div.className = `msg ${role}`;
-      div.textContent = text;
-      messagesEl.appendChild(div);
+      const group = document.createElement("div");
+      group.className = `msg-group ${role}`;
+
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      meta.textContent = `${formatRoleLabel(role)} · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+
+      const bubble = document.createElement("div");
+      bubble.className = `msg ${role}`;
+      bubble.textContent = text;
+
+      group.appendChild(meta);
+      group.appendChild(bubble);
+      messagesEl.appendChild(group);
       messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function clearEphemeral() {
+      if (ephemeralTimer) {
+        clearTimeout(ephemeralTimer);
+        ephemeralTimer = null;
+      }
+      ephemeralEl.classList.remove("active");
+      ephemeralTextEl.textContent = "";
+    }
+
+    // Ephemeral status lives in a transient status element outside the message list
+    // so in-flight phases and brief notices never clutter permanent chat history.
+    function showEphemeral(text, autoHideMs = 0) {
+      if (ephemeralTimer) {
+        clearTimeout(ephemeralTimer);
+        ephemeralTimer = null;
+      }
+      ephemeralTextEl.textContent = text;
+      ephemeralEl.classList.add("active");
+      if (autoHideMs > 0) {
+        ephemeralTimer = setTimeout(() => {
+          ephemeralEl.classList.remove("active");
+          ephemeralTextEl.textContent = "";
+          ephemeralTimer = null;
+        }, autoHideMs);
+      }
     }
 
     function setUnauthenticatedModelState(message = "Load an API key first to use the agent") {
@@ -199,6 +329,7 @@
       modelSelect.appendChild(loadingOpt);
       modelSelect.disabled = true;
       sendBtn.disabled = true;
+      showEphemeral("Checking key and loading allowed models...");
 
       try {
         const res = await fetch("https://openrouter.ai/api/v1/models/user", {
@@ -211,6 +342,7 @@
           sessionApiKey = "";
           authStatus.textContent = "No key loaded";
           setUnauthenticatedModelState("Load an API key first to use the agent");
+          showEphemeral("Key check did not return allowed models.", 3500);
           appendMessage("sys", payload?.error?.message || "Could not verify key or load allowed models.");
           return;
         }
@@ -230,11 +362,12 @@
         sendBtn.disabled = isSendingPrompt;
         disconnectBtn.disabled = false;
         authStatus.textContent = "Active key (this tab)";
-        appendMessage("sys", `Loaded ${sorted.length} models allowed for this key.`);
+        showEphemeral(`Loaded ${sorted.length} allowed models.`, 2500);
       } catch (err) {
         sessionApiKey = "";
         authStatus.textContent = "No key loaded";
         setUnauthenticatedModelState("Load an API key first to use the agent");
+        showEphemeral("Could not reach OpenRouter model list.", 3500);
         appendMessage("sys", `Model lookup failed: ${err.message}`);
       }
     }
@@ -328,7 +461,7 @@
     saveVersionBtn.addEventListener("click", () => {
       if (activeVersionIndex < 0) return;
       createSavedVersion("Saved", workingXml, true);
-      appendMessage("sys", `Saved v${activeVersionIndex + 1} (includes cumulative edits since prior version).`);
+      showEphemeral(`Saved snapshot v${activeVersionIndex + 1}.`, 2500);
     });
 
     versionSelect.addEventListener("change", () => {
@@ -337,19 +470,19 @@
       activeVersionIndex = idx;
       undoStack = [];
       pushXmlToCanvas(savedVersions[idx].xml);
-      appendMessage("sys", `Loaded v${idx + 1} (${savedVersions[idx].label}).`);
+      showEphemeral(`Loaded version v${idx + 1} (${savedVersions[idx].label}).`, 2500);
     });
 
     undoBtn.addEventListener("click", () => {
       if (undoStack.length > 0) {
         const prevXml = undoStack.pop();
         pushXmlToCanvas(prevXml);
-        appendMessage("sys", `Undid cached change (${undoStack.length} cached edit(s) remaining).`);
+        showEphemeral(`Undid cached change (${undoStack.length} left).`, 2200);
         return;
       }
       if (activeVersionIndex >= 0 && workingXml !== savedVersions[activeVersionIndex]?.xml) {
         pushXmlToCanvas(savedVersions[activeVersionIndex].xml);
-        appendMessage("sys", `Reverted unsaved changes to v${activeVersionIndex + 1}.`);
+        showEphemeral(`Reverted unsaved changes to v${activeVersionIndex + 1}.`, 2500);
       }
     });
 
@@ -364,7 +497,7 @@
     disconnectBtn.addEventListener("click", async () => {
       sessionApiKey = "";
       await syncAuthState();
-      appendMessage("sys", "Session key cleared.");
+      showEphemeral("Session key cleared.", 2200);
     });
 
     window.addEventListener("message", (event) => {
@@ -386,7 +519,7 @@
         if (typeof msg.xml === "string" && msg.xml.trim()) {
           workingXml = msg.xml;
           createSavedVersion("Save", msg.xml, true);
-          appendMessage("sys", `Saved v${activeVersionIndex + 1} from draw.io Save.`);
+          showEphemeral(`Saved version v${activeVersionIndex + 1}.`, 2500);
         }
       }
     });
@@ -404,20 +537,35 @@
       return cleaned || "Diagram updated on canvas.";
     }
 
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        chatForm.requestSubmit();
+      }
+    });
+
     chatForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (isSendingPrompt) return;
       const prompt = promptInput.value.trim();
       if (!prompt) return;
       if (!sessionApiKey || !modelSelect.value) {
-        appendMessage("sys", "Load an API key first to use the agent.");
+        showEphemeral("Load an API key first to send a prompt.", 3000);
         return;
       }
 
       isSendingPrompt = true;
       sendBtn.disabled = true;
+      const selectedModel = modelSelect.value;
       promptInput.value = "";
       appendMessage("user", prompt);
+      showEphemeral(`Sending request to ${selectedModel}...`);
+
+      const stageTimer = setTimeout(() => {
+        if (isSendingPrompt) {
+          showEphemeral(`Waiting on ${selectedModel} response...`);
+        }
+      }, 1800);
 
       const systemPrompt = [
         "You are a diagram assistant updating a draw.io mxGraphModel XML diagram.",
@@ -433,7 +581,7 @@
             "Authorization": `Bearer ${sessionApiKey}`
           },
           body: JSON.stringify({
-            model: modelSelect.value,
+            model: selectedModel,
             messages: [
               { role: "system", content: systemPrompt },
               { role: "user", content: `Current XML:\n${workingXml}\n\nRequest:\n${prompt}` }
@@ -441,11 +589,15 @@
           })
         });
 
+        clearTimeout(stageTimer);
+        showEphemeral("Parsing response...");
+
         const rawText = await res.text();
         let data = null;
         try { data = rawText ? JSON.parse(rawText) : null; } catch { data = null; }
 
         if (!res.ok) {
+          clearEphemeral();
           const errMsg = data?.error?.message || rawText || res.statusText;
           appendMessage("assistant", `Error (${res.status}): ${errMsg}`);
           return;
@@ -457,14 +609,19 @@
         appendMessage("assistant", rawReply ? visibleReply : "(Empty response received from model.)");
 
         if (nextXml) {
+          showEphemeral("Applying diagram update to canvas...");
           // Checkpoint state immediately before applying the agent change, then create
           // the post-agent checkpoint so before/after boundaries are distinct.
           createSavedVersion("Before Agent", workingXml, false);
           createSavedVersion("Agent", nextXml, true);
           pushXmlToCanvas(nextXml);
-          appendMessage("sys", `Saved pre-agent checkpoint and applied update to v${activeVersionIndex + 1}.`);
+          showEphemeral(`Updated canvas and saved v${activeVersionIndex + 1}.`, 3000);
+        } else {
+          clearEphemeral();
         }
       } catch (err) {
+        clearTimeout(stageTimer);
+        clearEphemeral();
         appendMessage("assistant", `Request failed: ${err.message}`);
       } finally {
         isSendingPrompt = false;
