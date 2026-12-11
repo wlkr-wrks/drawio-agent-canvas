@@ -93,7 +93,7 @@
     <div class="brand">Agent Diagram Collaborator</div>
     <div class="controls">
       <button id="connectBtn" class="primary" type="button">Connect Key</button>
-      <button id="disconnectBtn" type="button">Disconnect</button>
+      <button id="disconnectBtn" type="button" disabled>Disconnect</button>
       <select id="modelSelect" aria-label="Model Selector" disabled>
         <option value="" disabled selected>Load an API key first to use the agent</option>
       </select>
@@ -126,11 +126,11 @@
       <div class="chat-pane">
         <div class="section-title">Diagram Agent Chat</div>
         <div id="messages" class="messages">
-          <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and connect a session key to chat with the agent.</div>
+          <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and connect a key for this active page state to chat with the agent.</div>
         </div>
         <form id="chatForm" class="composer">
           <textarea id="promptInput" placeholder="Ask the agent to update the diagram..."></textarea>
-          <button id="sendBtn" class="primary" type="submit">Send</button>
+          <button id="sendBtn" class="primary" type="submit" disabled>Send</button>
         </form>
       </div>
     </aside>
@@ -146,6 +146,7 @@
     const modelSelect = document.getElementById("modelSelect");
     const undoBtn = document.getElementById("undoBtn");
     const saveVersionBtn = document.getElementById("saveVersionBtn");
+    const sendBtn = document.getElementById("sendBtn");
     const authStatus = document.getElementById("authStatus");
     const versionSelect = document.getElementById("versionSelect");
     const changeCacheStatus = document.getElementById("changeCacheStatus");
@@ -153,15 +154,19 @@
     const chatForm = document.getElementById("chatForm");
     const promptInput = document.getElementById("promptInput");
 
-    // Saved versions are explicit checkpoints (initial load, Save Version, or agent updates).
-    // Intermediate edits between checkpoints are cached in undoStack so Undo can step back
-    // without polluting the version dropdown with every canvas edit.
+    // Saved versions mark explicit checkpoints (initial blank, manual Save/Save Version,
+    // and pre/post agent boundaries). Intermediate edits sit in undoStack so Undo steps
+    // back smoothly while draw.io handles its own fine-grained canvas undo.
     let savedVersions = [];
     let activeVersionIndex = -1;
     let workingXml = BLANK_XML;
     let undoStack = [];
     let isApplyingCanvasXml = false;
-    let sessionApiKey = sessionStorage.getItem("agent_spa_or_key") || "";
+
+    // Kept strictly in memory so a page reload or cache-bypassing refresh never
+    // shows a stale credential indicator when no live session credential is usable.
+    let sessionApiKey = "";
+    let isSendingPrompt = false;
 
     function appendMessage(role, text) {
       const div = document.createElement("div");
@@ -180,49 +185,33 @@
       opt.textContent = message;
       modelSelect.appendChild(opt);
       modelSelect.disabled = true;
+      sendBtn.disabled = true;
+      disconnectBtn.disabled = !sessionApiKey;
     }
 
-    async function loadAccountModels(apiKey) {
+    async function loadUserScopedModels(apiKey) {
       modelSelect.innerHTML = "";
       const loadingOpt = document.createElement("option");
       loadingOpt.value = "";
       loadingOpt.disabled = true;
       loadingOpt.selected = true;
-      loadingOpt.textContent = "Loading available models...";
+      loadingOpt.textContent = "Loading allowed models...";
       modelSelect.appendChild(loadingOpt);
       modelSelect.disabled = true;
+      sendBtn.disabled = true;
 
       try {
-        const [keyRes, modelsRes] = await Promise.allSettled([
-          fetch("https://openrouter.ai/api/v1/key", {
-            headers: { "Authorization": `Bearer ${apiKey}` }
-          }),
-          fetch("https://openrouter.ai/api/v1/models/user", {
-            headers: { "Authorization": `Bearer ${apiKey}` }
-          })
-        ]);
-
-        let keyNote = "";
-        if (keyRes.status === "fulfilled" && keyRes.value.ok) {
-          const keyPayload = await keyRes.value.json();
-          const remaining = keyPayload?.data?.limit_remaining;
-          if (typeof remaining === "number") {
-            keyNote = ` (${remaining.toFixed(2)} credits remaining)`;
-          }
-        }
-
-        if (modelsRes.status !== "fulfilled") {
-          setUnauthenticatedModelState("Error loading models for session key");
-          appendMessage("sys", `Model fetch failed: ${modelsRes.reason?.message || "network error"}`);
-          return;
-        }
-
-        const payload = await modelsRes.value.json();
+        const res = await fetch("https://openrouter.ai/api/v1/models/user", {
+          headers: { "Authorization": `Bearer ${apiKey}` }
+        });
+        const payload = await res.json();
         const models = Array.isArray(payload?.data) ? payload.data : [];
 
-        if (!modelsRes.value.ok || models.length === 0) {
-          setUnauthenticatedModelState("Unable to load models for this key");
-          appendMessage("sys", payload?.error?.message || "Could not load models for this key.");
+        if (!res.ok || models.length === 0) {
+          sessionApiKey = "";
+          authStatus.textContent = "No key loaded";
+          setUnauthenticatedModelState("Load an API key first to use the agent");
+          appendMessage("sys", payload?.error?.message || "Could not verify key or load allowed models.");
           return;
         }
 
@@ -238,18 +227,22 @@
           modelSelect.value = "openrouter/free";
         }
         modelSelect.disabled = false;
-        authStatus.textContent = `Key loaded${keyNote}`;
-        appendMessage("sys", `Loaded ${sorted.length} models accessible to this key${keyNote}.`);
+        sendBtn.disabled = isSendingPrompt;
+        disconnectBtn.disabled = false;
+        authStatus.textContent = "Active key (this tab)";
+        appendMessage("sys", `Loaded ${sorted.length} models allowed for this key.`);
       } catch (err) {
-        setUnauthenticatedModelState("Error loading models for session key");
-        appendMessage("sys", `Model fetch failed: ${err.message}`);
+        sessionApiKey = "";
+        authStatus.textContent = "No key loaded";
+        setUnauthenticatedModelState("Load an API key first to use the agent");
+        appendMessage("sys", `Model lookup failed: ${err.message}`);
       }
     }
 
     async function syncAuthState() {
       if (sessionApiKey) {
-        authStatus.textContent = "Key loaded (sessionStorage)";
-        await loadAccountModels(sessionApiKey);
+        authStatus.textContent = "Verifying key...";
+        await loadUserScopedModels(sessionApiKey);
       } else {
         authStatus.textContent = "No key loaded";
         setUnauthenticatedModelState("Load an API key first to use the agent");
@@ -299,6 +292,13 @@
     }
 
     function createSavedVersion(label, xml, clearCache = true) {
+      if (savedVersions.length > 0 && savedVersions[savedVersions.length - 1].xml === xml) {
+        activeVersionIndex = savedVersions.length - 1;
+        workingXml = xml;
+        if (clearCache) undoStack = [];
+        renderVersionDropdown();
+        return;
+      }
       const entry = {
         id: "sv_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
         time: new Date().toLocaleTimeString(),
@@ -354,18 +354,15 @@
     });
 
     connectBtn.addEventListener("click", async () => {
-      const entered = window.prompt("Enter session OpenRouter API key (stored only in sessionStorage for this tab):");
+      const entered = window.prompt("Enter OpenRouter API key for this active page session:");
       if (entered && entered.trim()) {
         sessionApiKey = entered.trim();
-        sessionStorage.setItem("agent_spa_or_key", sessionApiKey);
         await syncAuthState();
-        appendMessage("sys", "Session key saved in sessionStorage for this browser tab.");
       }
     });
 
     disconnectBtn.addEventListener("click", async () => {
       sessionApiKey = "";
-      sessionStorage.removeItem("agent_spa_or_key");
       await syncAuthState();
       appendMessage("sys", "Session key cleared.");
     });
@@ -409,6 +406,7 @@
 
     chatForm.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (isSendingPrompt) return;
       const prompt = promptInput.value.trim();
       if (!prompt) return;
       if (!sessionApiKey || !modelSelect.value) {
@@ -416,6 +414,8 @@
         return;
       }
 
+      isSendingPrompt = true;
+      sendBtn.disabled = true;
       promptInput.value = "";
       appendMessage("user", prompt);
 
@@ -441,25 +441,34 @@
           })
         });
 
-        const data = await res.json();
+        const rawText = await res.text();
+        let data = null;
+        try { data = rawText ? JSON.parse(rawText) : null; } catch { data = null; }
+
         if (!res.ok) {
-          appendMessage("assistant", `Error: ${data?.error?.message || res.statusText}`);
+          const errMsg = data?.error?.message || rawText || res.statusText;
+          appendMessage("assistant", `Error (${res.status}): ${errMsg}`);
           return;
         }
 
-        const rawReply = data?.choices?.[0]?.message?.content || "";
+        const rawReply = data?.choices?.[0]?.message?.content ?? "";
         const nextXml = extractXml(rawReply);
         const visibleReply = stripXmlForDisplay(rawReply);
-        appendMessage("assistant", visibleReply);
+        appendMessage("assistant", rawReply ? visibleReply : "(Empty response received from model.)");
 
         if (nextXml) {
-          undoStack.push(workingXml);
-          createSavedVersion("Agent", nextXml, false);
+          // Checkpoint state immediately before applying the agent change, then create
+          // the post-agent checkpoint so before/after boundaries are distinct.
+          createSavedVersion("Before Agent", workingXml, false);
+          createSavedVersion("Agent", nextXml, true);
           pushXmlToCanvas(nextXml);
-          appendMessage("sys", `Applied agent update to v${activeVersionIndex + 1} (Undo available).`);
+          appendMessage("sys", `Saved pre-agent checkpoint and applied update to v${activeVersionIndex + 1}.`);
         }
       } catch (err) {
         appendMessage("assistant", `Request failed: ${err.message}`);
+      } finally {
+        isSendingPrompt = false;
+        sendBtn.disabled = !sessionApiKey || !modelSelect.value;
       }
     });
 
