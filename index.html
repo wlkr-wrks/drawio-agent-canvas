@@ -66,7 +66,14 @@
       min-height: 0;
     }
     .section { padding: 12px; border-bottom: 1px solid var(--border); }
-    .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
     .chat-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 8px; }
     .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
     .msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; white-space: pre-wrap; }
@@ -106,16 +113,20 @@
 
     <aside class="side-pane">
       <div class="section">
-        <div class="section-title">Active Session Version</div>
-        <select id="versionSelect" aria-label="Session Versions" style="width: 100%;" disabled>
+        <div class="section-header">
+          <div class="section-title">Saved Versions</div>
+          <button id="saveVersionBtn" type="button" disabled>Save Version</button>
+        </div>
+        <select id="versionSelect" aria-label="Saved Versions" style="width: 100%;" disabled>
           <option value="" disabled selected>Waiting for canvas...</option>
         </select>
+        <div id="changeCacheStatus" class="status" style="margin-top: 6px;">No cached changes since saved version</div>
       </div>
 
       <div class="chat-pane">
         <div class="section-title">Diagram Agent Chat</div>
         <div id="messages" class="messages">
-          <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and load a session API key to chat with the agent.</div>
+          <div class="msg sys">Start with a blank canvas, load your own diagram locally in draw.io, and connect a session key to chat with the agent.</div>
         </div>
         <form id="chatForm" class="composer">
           <textarea id="promptInput" placeholder="Ask the agent to update the diagram..."></textarea>
@@ -134,16 +145,22 @@
     const disconnectBtn = document.getElementById("disconnectBtn");
     const modelSelect = document.getElementById("modelSelect");
     const undoBtn = document.getElementById("undoBtn");
+    const saveVersionBtn = document.getElementById("saveVersionBtn");
     const authStatus = document.getElementById("authStatus");
     const versionSelect = document.getElementById("versionSelect");
+    const changeCacheStatus = document.getElementById("changeCacheStatus");
     const messagesEl = document.getElementById("messages");
     const chatForm = document.getElementById("chatForm");
     const promptInput = document.getElementById("promptInput");
 
-    let currentXml = BLANK_XML;
-    let versions = [];
-    let currentIndex = -1;
-    let isApplyingSnapshot = false;
+    // Saved versions are explicit checkpoints (initial load, Save Version, or agent updates).
+    // Intermediate edits between checkpoints are cached in undoStack so Undo can step back
+    // without polluting the version dropdown with every canvas edit.
+    let savedVersions = [];
+    let activeVersionIndex = -1;
+    let workingXml = BLANK_XML;
+    let undoStack = [];
+    let isApplyingCanvasXml = false;
     let sessionApiKey = sessionStorage.getItem("agent_spa_or_key") || "";
 
     function appendMessage(role, text) {
@@ -176,15 +193,36 @@
       modelSelect.disabled = true;
 
       try {
-        const res = await fetch("https://openrouter.ai/api/v1/models/user", {
-          headers: { "Authorization": `Bearer ${apiKey}` }
-        });
-        const payload = await res.json();
+        const [keyRes, modelsRes] = await Promise.allSettled([
+          fetch("https://openrouter.ai/api/v1/key", {
+            headers: { "Authorization": `Bearer ${apiKey}` }
+          }),
+          fetch("https://openrouter.ai/api/v1/models/user", {
+            headers: { "Authorization": `Bearer ${apiKey}` }
+          })
+        ]);
+
+        let keyNote = "";
+        if (keyRes.status === "fulfilled" && keyRes.value.ok) {
+          const keyPayload = await keyRes.value.json();
+          const remaining = keyPayload?.data?.limit_remaining;
+          if (typeof remaining === "number") {
+            keyNote = ` (${remaining.toFixed(2)} credits remaining)`;
+          }
+        }
+
+        if (modelsRes.status !== "fulfilled") {
+          setUnauthenticatedModelState("Error loading models for session key");
+          appendMessage("sys", `Model fetch failed: ${modelsRes.reason?.message || "network error"}`);
+          return;
+        }
+
+        const payload = await modelsRes.value.json();
         const models = Array.isArray(payload?.data) ? payload.data : [];
 
-        if (!res.ok || models.length === 0) {
+        if (!modelsRes.value.ok || models.length === 0) {
           setUnauthenticatedModelState("Unable to load models for this key");
-          appendMessage("sys", payload?.error?.message || "Could not load account models; verify your session key.");
+          appendMessage("sys", payload?.error?.message || "Could not load models for this key.");
           return;
         }
 
@@ -200,7 +238,8 @@
           modelSelect.value = "openrouter/free";
         }
         modelSelect.disabled = false;
-        appendMessage("sys", `Loaded ${sorted.length} models available to your key.`);
+        authStatus.textContent = `Key loaded${keyNote}`;
+        appendMessage("sys", `Loaded ${sorted.length} models accessible to this key${keyNote}.`);
       } catch (err) {
         setUnauthenticatedModelState("Error loading models for session key");
         appendMessage("sys", `Model fetch failed: ${err.message}`);
@@ -217,72 +256,100 @@
       }
     }
 
-    function recordVersion(source, xml) {
-      if (!xml || (versions.length > 0 && versions[currentIndex]?.xml === xml)) {
-        return;
-      }
-      const entry = {
-        id: "v_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-        time: new Date().toLocaleTimeString(),
-        source,
-        xml
-      };
-      versions = [...versions.slice(0, currentIndex + 1), entry].slice(-30);
-      currentIndex = versions.length - 1;
-      currentXml = xml;
-      renderVersionDropdown();
-    }
+    function updateUndoAndCacheUI() {
+      const hasCachedUndo = undoStack.length > 0;
+      const canRevertToSaved = activeVersionIndex >= 0 && workingXml !== savedVersions[activeVersionIndex]?.xml;
+      undoBtn.disabled = !(hasCachedUndo || canRevertToSaved);
+      saveVersionBtn.disabled = savedVersions.length === 0 || !canRevertToSaved;
 
-    function loadXmlIntoCanvas(xml, source = "Restore") {
-      currentXml = xml;
-      isApplyingSnapshot = true;
-      frame.contentWindow?.postMessage(
-        JSON.stringify({ action: "load", xml, autosave: 1, title: "Untitled.drawio" }),
-        DRAWIO_ORIGIN
-      );
-      renderVersionDropdown();
-      appendMessage("sys", `Active version: ${source}.`);
-      setTimeout(() => { isApplyingSnapshot = false; }, 250);
+      if (undoStack.length > 0) {
+        changeCacheStatus.textContent = `${undoStack.length} cached edit(s) since saved version (Undo reverts cached edits first)`;
+      } else if (canRevertToSaved) {
+        changeCacheStatus.textContent = "Unsaved cumulative edits on working canvas (Save Version to checkpoint)";
+      } else {
+        changeCacheStatus.textContent = "At active saved version (no unsaved changes)";
+      }
     }
 
     function renderVersionDropdown() {
       versionSelect.innerHTML = "";
-      if (versions.length === 0) {
+      if (savedVersions.length === 0) {
         const opt = document.createElement("option");
         opt.value = "";
         opt.disabled = true;
         opt.selected = true;
-        opt.textContent = "No versions yet";
+        opt.textContent = "No saved versions yet";
         versionSelect.appendChild(opt);
         versionSelect.disabled = true;
-        undoBtn.disabled = true;
+        updateUndoAndCacheUI();
         return;
       }
 
-      versions.forEach((v, idx) => {
+      savedVersions.forEach((v, idx) => {
         const opt = document.createElement("option");
         opt.value = String(idx);
-        opt.textContent = `#${idx + 1} · ${v.source} · ${v.time}`;
-        if (idx === currentIndex) {
+        opt.textContent = `v${idx + 1} · ${v.label} · ${v.time}`;
+        if (idx === activeVersionIndex) {
           opt.selected = true;
         }
         versionSelect.appendChild(opt);
       });
       versionSelect.disabled = false;
-      undoBtn.disabled = currentIndex <= 0;
+      updateUndoAndCacheUI();
     }
 
+    function createSavedVersion(label, xml, clearCache = true) {
+      const entry = {
+        id: "sv_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        time: new Date().toLocaleTimeString(),
+        label,
+        xml
+      };
+      savedVersions.push(entry);
+      activeVersionIndex = savedVersions.length - 1;
+      workingXml = xml;
+      if (clearCache) {
+        undoStack = [];
+      }
+      renderVersionDropdown();
+    }
+
+    function pushXmlToCanvas(xml, title = "Diagram.drawio") {
+      workingXml = xml;
+      isApplyingCanvasXml = true;
+      frame.contentWindow?.postMessage(
+        JSON.stringify({ action: "load", xml, autosave: 1, title }),
+        DRAWIO_ORIGIN
+      );
+      updateUndoAndCacheUI();
+      setTimeout(() => { isApplyingCanvasXml = false; }, 250);
+    }
+
+    saveVersionBtn.addEventListener("click", () => {
+      if (activeVersionIndex < 0) return;
+      createSavedVersion("Saved", workingXml, true);
+      appendMessage("sys", `Saved v${activeVersionIndex + 1} (includes cumulative edits since prior version).`);
+    });
+
     versionSelect.addEventListener("change", () => {
-      const targetIdx = Number(versionSelect.value);
-      if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= versions.length) return;
-      currentIndex = targetIdx;
-      loadXmlIntoCanvas(versions[currentIndex].xml, `Version #${currentIndex + 1} (${versions[currentIndex].source})`);
+      const idx = Number(versionSelect.value);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= savedVersions.length) return;
+      activeVersionIndex = idx;
+      undoStack = [];
+      pushXmlToCanvas(savedVersions[idx].xml);
+      appendMessage("sys", `Loaded v${idx + 1} (${savedVersions[idx].label}).`);
     });
 
     undoBtn.addEventListener("click", () => {
-      if (currentIndex > 0) {
-        currentIndex -= 1;
-        loadXmlIntoCanvas(versions[currentIndex].xml, `Undo to #${currentIndex + 1}`);
+      if (undoStack.length > 0) {
+        const prevXml = undoStack.pop();
+        pushXmlToCanvas(prevXml);
+        appendMessage("sys", `Undid cached change (${undoStack.length} cached edit(s) remaining).`);
+        return;
+      }
+      if (activeVersionIndex >= 0 && workingXml !== savedVersions[activeVersionIndex]?.xml) {
+        pushXmlToCanvas(savedVersions[activeVersionIndex].xml);
+        appendMessage("sys", `Reverted unsaved changes to v${activeVersionIndex + 1}.`);
       }
     });
 
@@ -309,16 +376,20 @@
       try { msg = JSON.parse(event.data); } catch { return; }
 
       if (msg.event === "init") {
-        recordVersion("Blank", BLANK_XML);
-        isApplyingSnapshot = true;
-        frame.contentWindow?.postMessage(
-          JSON.stringify({ action: "load", xml: BLANK_XML, autosave: 1, title: "Untitled.drawio" }),
-          DRAWIO_ORIGIN
-        );
-        setTimeout(() => { isApplyingSnapshot = false; }, 250);
-      } else if ((msg.event === "autosave" || msg.event === "save") && !isApplyingSnapshot) {
+        createSavedVersion("Base", BLANK_XML, true);
+        pushXmlToCanvas(BLANK_XML);
+      } else if (msg.event === "autosave" && !isApplyingCanvasXml) {
+        if (typeof msg.xml === "string" && msg.xml.trim() && msg.xml !== workingXml) {
+          undoStack.push(workingXml);
+          if (undoStack.length > 40) undoStack.shift();
+          workingXml = msg.xml;
+          updateUndoAndCacheUI();
+        }
+      } else if (msg.event === "save" && !isApplyingCanvasXml) {
         if (typeof msg.xml === "string" && msg.xml.trim()) {
-          recordVersion(msg.event === "save" ? "Save" : "Edit", msg.xml);
+          workingXml = msg.xml;
+          createSavedVersion("Save", msg.xml, true);
+          appendMessage("sys", `Saved v${activeVersionIndex + 1} from draw.io Save.`);
         }
       }
     });
@@ -326,6 +397,14 @@
     function extractXml(text) {
       const match = text.match(/<mxGraphModel[\s\S]*?<\/mxGraphModel>/);
       return match ? match[0] : null;
+    }
+
+    function stripXmlForDisplay(text) {
+      const cleaned = text
+        .replace(/```(?:xml|html)?\s*<mxGraphModel[\s\S]*?<\/mxGraphModel>\s*```/gi, "")
+        .replace(/<mxGraphModel[\s\S]*?<\/mxGraphModel>/gi, "")
+        .trim();
+      return cleaned || "Diagram updated on canvas.";
     }
 
     chatForm.addEventListener("submit", async (e) => {
@@ -342,7 +421,7 @@
 
       const systemPrompt = [
         "You are a diagram assistant updating a draw.io mxGraphModel XML diagram.",
-        "Return a brief reply followed by the complete updated <mxGraphModel>...</mxGraphModel> XML whenever a diagram change is requested.",
+        "Return a concise human-readable summary followed by the complete updated <mxGraphModel>...</mxGraphModel> XML whenever a diagram change is requested.",
         "Preserve existing cell IDs unless asked to remove or rename them, and escape special XML characters properly."
       ].join(" ");
 
@@ -357,7 +436,7 @@
             model: modelSelect.value,
             messages: [
               { role: "system", content: systemPrompt },
-              { role: "user", content: `Current XML:\n${currentXml}\n\nRequest:\n${prompt}` }
+              { role: "user", content: `Current XML:\n${workingXml}\n\nRequest:\n${prompt}` }
             ]
           })
         });
@@ -368,13 +447,16 @@
           return;
         }
 
-        const reply = data?.choices?.[0]?.message?.content || "";
-        appendMessage("assistant", reply);
+        const rawReply = data?.choices?.[0]?.message?.content || "";
+        const nextXml = extractXml(rawReply);
+        const visibleReply = stripXmlForDisplay(rawReply);
+        appendMessage("assistant", visibleReply);
 
-        const nextXml = extractXml(reply);
         if (nextXml) {
-          recordVersion("Agent", nextXml);
-          loadXmlIntoCanvas(nextXml, "Agent Update");
+          undoStack.push(workingXml);
+          createSavedVersion("Agent", nextXml, false);
+          pushXmlToCanvas(nextXml);
+          appendMessage("sys", `Applied agent update to v${activeVersionIndex + 1} (Undo available).`);
         }
       } catch (err) {
         appendMessage("assistant", `Request failed: ${err.message}`);
